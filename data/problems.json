@@ -1,0 +1,26 @@
+[
+  {
+    "id": "probability-001",
+    "topic": "Probability",
+    "title": "Biased Coin",
+    "statement": "You are given a biased coin that lands heads with probability p. How can you simulate a fair coin using this biased coin?"
+  },
+  {
+    "id": "statistics-001",
+    "topic": "Statistics",
+    "title": "A/B Test Interpretation",
+    "statement": "An A/B test shows that variant B has a 3% higher conversion rate than variant A with a p-value of 0.04. How would you explain this result to a product manager?"
+  },
+  {
+    "id": "machine-learning-001",
+    "topic": "Machine Learning",
+    "title": "Overfitting",
+    "statement": "A model performs very well on training data but poorly on validation data. What is likely happening, and what steps would you take to fix it?"
+  },
+  {
+    "id": "sql-001",
+    "topic": "SQL",
+    "title": "Top Customers",
+    "statement": "You have an orders table with customer_id, order_id, and order_amount. How would you find the top 5 customers by total spend?"
+  }
+]
