@@ -2,13 +2,25 @@ from pathlib import Path
 
 import streamlit as st
 
-from db.database import initialize_database, save_attempt
+from db.database import (
+    initialize_database,
+    save_attempt,
+    save_leetcode_progress_snapshot,
+)
 from app_services.ai_feedback import get_placeholder_feedback
+from app_services.leetcode_client import (
+    LeetCodeAPIUnavailableError,
+    LeetCodeClientError,
+    LeetCodeTimeoutError,
+    LeetCodeUserNotFoundError,
+    fetch_leetcode_progress,
+)
 from app_services.progress_service import get_dashboard_data, update_today_progress
 from app_utils.problem_loader import get_topics, load_problems
 
 
 PROBLEMS_PATH = Path("data/problems.json")
+LEETCODE_USERNAME = "denis_mipt"
 
 
 def main() -> None:
@@ -38,7 +50,7 @@ def show_learning_dashboard() -> None:
 
     st.header("Weekly Progress")
 
-    overview_column, score_column = st.columns(2)
+    overview_column, score_column, leetcode_column = st.columns(3)
     overview_column.metric(
         "Weekly completion",
         f"{dashboard_data['weekly_completion_percent']:.1f}%",
@@ -47,6 +59,14 @@ def show_learning_dashboard() -> None:
         "Interview Readiness Score",
         f"{dashboard_data['readiness_score']:.1f} / 100",
     )
+    leetcode_column.caption(f"LeetCode: `{LEETCODE_USERNAME}`")
+    if leetcode_column.button(
+        "Check for updates",
+        type="primary",
+        key="check_leetcode_updates_top",
+        use_container_width=True,
+    ):
+        check_leetcode_updates()
 
     st.progress(dashboard_data["weekly_completion_percent"] / 100)
 
@@ -95,6 +115,32 @@ def show_learning_dashboard() -> None:
         ["target cumulative", "actual cumulative"]
     ]
     st.line_chart(burnup_chart_df)
+
+
+def check_leetcode_updates() -> None:
+    """Fetch and save the latest LeetCode snapshot from the home page."""
+    with st.spinner("Checking LeetCode updates..."):
+        try:
+            snapshot = fetch_leetcode_progress(LEETCODE_USERNAME)
+        except LeetCodeUserNotFoundError:
+            st.error("LeetCode username was not found.")
+            return
+        except LeetCodeTimeoutError:
+            st.error("The LeetCode API timed out. Please try again in a moment.")
+            return
+        except LeetCodeAPIUnavailableError:
+            st.error("The LeetCode API is unavailable. Please try again later.")
+            return
+        except LeetCodeClientError as error:
+            st.error(str(error))
+            return
+
+    save_leetcode_progress_snapshot(
+        username=snapshot["username"],
+        snapshot=snapshot,
+    )
+    st.success("LeetCode progress updated.")
+    st.rerun()
 
 
 def show_interview_practice() -> None:
