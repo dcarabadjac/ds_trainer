@@ -1,13 +1,9 @@
-from pathlib import Path
-
 import streamlit as st
 
 from db.database import (
     initialize_database,
-    save_attempt,
     save_leetcode_progress_snapshot,
 )
-from app_services.ai_feedback import get_placeholder_feedback
 from app_services.leetcode_client import (
     LeetCodeAPIUnavailableError,
     LeetCodeClientError,
@@ -16,29 +12,63 @@ from app_services.leetcode_client import (
     fetch_leetcode_progress,
 )
 from app_services.progress_service import get_dashboard_data, update_today_progress
-from app_utils.problem_loader import get_topics, load_problems
+from pages.LeetCode_Progress import render_page as render_leetcode_page
+from pages.ML_Theory import render_page as render_ml_theory_page
 
 
-PROBLEMS_PATH = Path("data/problems.json")
 LEETCODE_USERNAME = "denis_mipt"
 
 
 def main() -> None:
     st.set_page_config(
-        page_title="DS Interview Trainer",
+        page_title="Main page | DS Interview Trainer",
         page_icon=":bar_chart:",
         layout="wide",
     )
 
+    navigation = st.navigation(
+        [
+            st.Page(
+                render_main_page,
+                title="Main Page",
+                icon=":material/home:",
+                url_path="main",
+            ),
+            st.Page(
+                render_leetcode_page,
+                title="LeetCode Progress",
+                icon=":material/code:",
+                url_path="leetcode-progress",
+            ),
+            st.Page(
+                render_ml_theory_page,
+                title="ML Theory",
+                icon=":material/menu_book:",
+                url_path="ml-theory",
+            ),
+        ]
+    )
+    navigation.run()
+
+
+def render_main_page() -> None:
+    """Render the main dashboard page."""
     initialize_database()
 
-    st.title("DS Interview Trainer")
+    st.markdown(
+        """
+        <style>
+        h1 {
+            margin-top: -1rem;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.title("Main Page")
     st.write("A focused study dashboard for moving from Data Analyst to Data Scientist.")
 
     show_learning_dashboard()
-
-    st.divider()
-    show_interview_practice()
 
 
 def show_learning_dashboard() -> None:
@@ -50,7 +80,7 @@ def show_learning_dashboard() -> None:
 
     st.header("Weekly Progress")
 
-    overview_column, score_column, leetcode_column = st.columns(3)
+    overview_column, score_column = st.columns(2)
     overview_column.metric(
         "Weekly completion",
         f"{dashboard_data['weekly_completion_percent']:.1f}%",
@@ -59,36 +89,36 @@ def show_learning_dashboard() -> None:
         "Interview Readiness Score",
         f"{dashboard_data['readiness_score']:.1f} / 100",
     )
-    leetcode_column.caption(f"LeetCode: `{LEETCODE_USERNAME}`")
-    if leetcode_column.button(
-        "Check for updates",
-        type="primary",
-        key="check_leetcode_updates_top",
-        use_container_width=True,
-    ):
-        check_leetcode_updates()
 
     st.progress(dashboard_data["weekly_completion_percent"] / 100)
 
-    with st.form("daily_progress_form"):
-        progress_values = {}
+    with st.container():
+        check_updates_submitted = False
         activity_columns = st.columns(4)
 
         daily_values = daily_df.set_index("activity")["completed"].to_dict()
 
         for column, row in zip(activity_columns, weekly_df.to_dict("records")):
             with column:
-                with st.container(border=True):
+                with st.container(border=True, height=340):
                     is_automatic_activity = row["activity"] in {"LeetCode", "ML Theory"}
                     st.subheader(row["activity"])
                     st.caption(
                         f"{row['completed']:g} / {row['target']:g} {row['unit']} this week"
                     )
                     st.progress(row["completion_percent"] / 100)
-                    if is_automatic_activity:
+                    if row["activity"] == "LeetCode":
+                        st.caption(f"Username: `{LEETCODE_USERNAME}`")
+                        check_updates_submitted = st.button(
+                            "Check for updates",
+                            type="primary",
+                            key="check_leetcode_updates_box",
+                            use_container_width=True,
+                        )
+                    elif is_automatic_activity:
                         st.caption("Updated from the dedicated progress page.")
                     else:
-                        progress_values[row["activity"]] = st.number_input(
+                        st.number_input(
                             f"Today's completed {row['unit']}",
                             min_value=0.0,
                             value=float(daily_values.get(row["activity"], 0.0)),
@@ -96,7 +126,33 @@ def show_learning_dashboard() -> None:
                             key=f"completed_{row['activity']}",
                         )
 
-        submitted = st.form_submit_button("Save today's progress", type="primary")
+    if check_updates_submitted:
+        check_leetcode_updates()
+
+    progress_values = {
+        "Lectures": float(st.session_state.get("completed_Lectures", 0.0)),
+        "ML Project Practice": float(
+            st.session_state.get("completed_ML Project Practice", 0.0)
+        ),
+    }
+
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stHorizontalBlock"] {
+            margin-top: -0.5rem;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    _, submit_column = st.columns([3, 1])
+    with submit_column:
+        submitted = st.button(
+            "Save today's progress",
+            type="primary",
+            use_container_width=True,
+        )
 
     if submitted:
         update_today_progress(progress_values)
@@ -141,57 +197,5 @@ def check_leetcode_updates() -> None:
     )
     st.success("LeetCode progress updated.")
     st.rerun()
-
-
-def show_interview_practice() -> None:
-    """Render the original interview problem practice area."""
-    st.header("Interview Practice")
-
-    problems = load_problems(PROBLEMS_PATH)
-
-    if not problems:
-        st.warning("No problems found. Add problems to data/problems.json.")
-        return
-
-    topics = get_topics(problems)
-
-    selected_topic = st.selectbox("Choose a topic", topics)
-
-    topic_problems = [
-        problem for problem in problems if problem["topic"] == selected_topic
-    ]
-
-    problem_titles = [problem["title"] for problem in topic_problems]
-    selected_title = st.selectbox("Choose a problem", problem_titles)
-
-    selected_problem = next(
-        problem for problem in topic_problems if problem["title"] == selected_title
-    )
-
-    st.subheader(selected_problem["title"])
-    st.caption(f"Topic: {selected_problem['topic']}")
-    st.write(selected_problem["statement"])
-
-    user_answer = st.text_area(
-        "Write your solution",
-        height=240,
-        placeholder="Explain your approach, assumptions, and final answer here.",
-    )
-
-    if st.button("Check solution", type="primary"):
-        if not user_answer.strip():
-            st.error("Please write a solution before checking it.")
-            return
-
-        save_attempt(
-            problem_id=selected_problem["id"],
-            user_answer=user_answer,
-        )
-
-        feedback = get_placeholder_feedback()
-        st.success("Attempt saved.")
-        st.info(feedback)
-
-
 if __name__ == "__main__":
     main()
