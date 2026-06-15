@@ -16,13 +16,8 @@ from app_services.leetcode_client import (
 LEETCODE_USERNAME = "denis_mipt"
 
 
-def main() -> None:
-    st.set_page_config(
-        page_title="LeetCode Progress | DS Interview Trainer",
-        page_icon=":bar_chart:",
-        layout="wide",
-    )
-
+def render_page() -> None:
+    """Render the LeetCode progress page."""
     initialize_database()
 
     st.title("LeetCode Progress")
@@ -81,7 +76,6 @@ def show_recent_activity(snapshot: dict) -> None:
     """Display fetched LeetCode data in simple expandable sections."""
     show_optional_data_warning("Recent submissions", snapshot["recent_submissions"])
     show_optional_data_warning("Accepted submissions", snapshot["accepted_submissions"])
-    show_optional_data_warning("Calendar data", snapshot["calendar"])
     show_optional_data_warning("Skill stats", snapshot["skill_stats"])
 
     recent_submissions = _as_list(snapshot["recent_submissions"], "submissions")
@@ -93,11 +87,7 @@ def show_recent_activity(snapshot: dict) -> None:
     st.subheader("Accepted submissions")
     show_submission_table(accepted_submissions)
 
-    with st.expander("Calendar data"):
-        st.json(snapshot["calendar"])
-
-    with st.expander("Skill stats"):
-        st.json(snapshot["skill_stats"])
+    show_skill_stats_chart(snapshot["skill_stats"])
 
 
 def show_solved_distribution(snapshot: dict) -> None:
@@ -120,6 +110,47 @@ def show_solved_distribution(snapshot: dict) -> None:
         fill_value=0,
     )
     st.bar_chart(difficulty_chart_df)
+
+
+def show_skill_stats_chart(skill_stats: dict) -> None:
+    """Display skill stats as a chart instead of raw JSON."""
+    st.subheader("Skill Stats")
+
+    skill_stats_df = build_skill_stats_dataframe(skill_stats)
+    if skill_stats_df.empty:
+        st.info("No skill stats available yet.")
+        return
+
+    chart_df = skill_stats_df.pivot_table(
+        index="tag_name",
+        columns="level",
+        values="problems_solved",
+        aggfunc="sum",
+        fill_value=0,
+    )
+    st.bar_chart(chart_df)
+
+
+def build_skill_stats_dataframe(skill_stats: dict) -> pd.DataFrame:
+    """Convert LeetCode skill stats into a chart-ready dataframe."""
+    if not isinstance(skill_stats, dict) or skill_stats.get("error"):
+        return pd.DataFrame()
+
+    rows = []
+    for level, tags in skill_stats.items():
+        if not isinstance(tags, list):
+            continue
+
+        for tag in tags:
+            rows.append(
+                {
+                    "level": level,
+                    "tag_name": tag.get("tagName", "Unknown"),
+                    "problems_solved": tag.get("problemsSolved", 0),
+                }
+            )
+
+    return pd.DataFrame(rows)
 
 
 def build_distribution_data(submissions: list[dict]) -> pd.DataFrame:
@@ -205,6 +236,16 @@ def _as_list(data: dict, preferred_key: str) -> list[dict]:
             return item
 
     return []
+
+
+def main() -> None:
+    """Run this page directly for local page-only debugging."""
+    st.set_page_config(
+        page_title="LeetCode Progress | DS Interview Trainer",
+        page_icon=":bar_chart:",
+        layout="wide",
+    )
+    render_page()
 
 
 if __name__ == "__main__":

@@ -7,13 +7,8 @@ from app_services.ml_theory_service import (
 )
 
 
-def main() -> None:
-    st.set_page_config(
-        page_title="ML Theory | DS Interview Trainer",
-        page_icon=":books:",
-        layout="wide",
-    )
-
+def render_page() -> None:
+    """Render the ML Theory page."""
     initialize_database()
 
     st.title("ML Theory")
@@ -27,6 +22,16 @@ def main() -> None:
 
     show_metrics(dashboard["stats"])
     show_lectures(dashboard["lectures"])
+
+
+def main() -> None:
+    """Run this page directly for local page-only debugging."""
+    st.set_page_config(
+        page_title="ML Theory | DS Interview Trainer",
+        page_icon=":books:",
+        layout="wide",
+    )
+    render_page()
 
 
 def show_filters() -> tuple[str, str]:
