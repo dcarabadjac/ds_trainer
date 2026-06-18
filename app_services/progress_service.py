@@ -2,9 +2,14 @@ import json
 from datetime import date, datetime, timedelta
 from typing import Any
 
+import altair as alt
 import pandas as pd
 
 from db.database import (
+    DEFAULT_WEEKLY_TARGETS,
+    get_all_daily_progress,
+    get_all_leetcode_snapshots,
+    get_all_ml_theory_completed,
     ensure_default_daily_plan,
     ensure_default_weekly_goals,
     get_daily_plan,
@@ -45,7 +50,7 @@ def get_dashboard_data(today: date | None = None) -> dict[str, Any]:
 
     daily_df = build_daily_progress(today_text)
     weekly_df = build_weekly_progress(week_start, week_end)
-    burnup_df = build_leetcode_burnup(week_start, week_end)
+    historical_df = build_historical_progress()
 
     return {
         "today": today_text,
@@ -53,7 +58,7 @@ def get_dashboard_data(today: date | None = None) -> dict[str, Any]:
         "week_end": week_end.isoformat(),
         "daily_progress": daily_df,
         "weekly_progress": weekly_df,
-        "leetcode_burnup": burnup_df,
+        "historical_progress": historical_df,
         "daily_completion_percent": calculate_average_completion(daily_df),
         "weekly_completion_percent": calculate_average_completion(weekly_df),
         "readiness_score": calculate_interview_readiness_score(weekly_df),
@@ -121,27 +126,82 @@ def build_weekly_progress(week_start: date, week_end: date) -> pd.DataFrame:
     return sort_by_activity_order(weekly_df)
 
 
-def build_leetcode_burnup(week_start: date, week_end: date) -> pd.DataFrame:
-    """Build target and actual cumulative LeetCode progress for the week."""
-    goals_df = pd.DataFrame(get_weekly_goals(week_start.isoformat()))
+def build_historical_progress() -> pd.DataFrame:
+    """Build all-time weekly progress as percent of weekly norm by activity."""
+    manual_df = pd.DataFrame(get_all_daily_progress())
+    ml_theory_df = pd.DataFrame(get_all_ml_theory_completed())
+    leetcode_df = build_all_time_leetcode_progress()
 
-    leetcode_goal = goals_df.loc[
-        goals_df["activity"] == "LeetCode",
-        "target",
-    ].sum()
+    frames = []
 
-    days = pd.date_range(week_start, week_end, freq="D")
-    burnup_df = pd.DataFrame({"date": days})
-    burnup_df["target cumulative"] = [
-        round((index + 1) * leetcode_goal / len(days), 2)
-        for index in range(len(days))
-    ]
-    burnup_df["actual cumulative"] = get_leetcode_daily_progress(
-        week_start,
-        week_end,
-    ).reindex(days, fill_value=0.0).cumsum().values
+    if not manual_df.empty:
+        manual_df = manual_df[manual_df["activity"].isin(["Lectures", "ML Project Practice"])]
+        manual_df["date"] = pd.to_datetime(manual_df["date"])
+        frames.append(manual_df[["date", "activity", "completed"]])
 
-    return burnup_df[["date", "target cumulative", "actual cumulative"]]
+    if not ml_theory_df.empty:
+        ml_theory_df["date"] = pd.to_datetime(ml_theory_df["date"])
+        ml_theory_df["activity"] = "ML Theory"
+        frames.append(ml_theory_df[["date", "activity", "completed"]])
+
+    if not leetcode_df.empty:
+        frames.append(leetcode_df[["date", "activity", "completed"]])
+
+    if not frames:
+        return pd.DataFrame(columns=["week_start", "activity", "completion_percent"])
+
+    historical_df = pd.concat(frames, ignore_index=True)
+    historical_df["week_start"] = (
+        pd.to_datetime(historical_df["date"]).dt.to_period("W-SUN").dt.start_time
+    )
+    historical_df = (
+        historical_df.groupby(["week_start", "activity"], as_index=False)["completed"].sum()
+    )
+    historical_df["target"] = historical_df["activity"].map(DEFAULT_WEEKLY_TARGETS)
+    historical_df["completion_percent"] = (
+        historical_df["completed"] / historical_df["target"] * 100
+    ).clip(upper=100)
+
+    return historical_df.sort_values(["week_start", "activity"]).reset_index(drop=True)
+
+
+def build_historical_progress_chart(historical_df: pd.DataFrame) -> alt.Chart:
+    """Build a weekly stacked bar chart with one color per activity."""
+    chart_df = historical_df.copy()
+    chart_df["week_label"] = chart_df["week_start"].dt.strftime("%Y-%m-%d")
+
+    return (
+        alt.Chart(chart_df)
+        .mark_bar()
+        .encode(
+            x=alt.X("week_label:N", title="Week"),
+            y=alt.Y(
+                "completion_percent:Q",
+                title="Completed weekly norm (%)",
+                stack="zero",
+            ),
+            color=alt.Color(
+                "activity:N",
+                title="Activity",
+                scale=alt.Scale(
+                    domain=ACTIVITY_ORDER,
+                    range=["#2A9D8F", "#E9C46A", "#F4A261", "#E76F51"],
+                ),
+            ),
+            tooltip=[
+                alt.Tooltip("week_label:N", title="Week"),
+                alt.Tooltip("activity:N", title="Activity"),
+                alt.Tooltip("completed:Q", title="Completed", format=".1f"),
+                alt.Tooltip("target:Q", title="Weekly norm", format=".1f"),
+                alt.Tooltip(
+                    "completion_percent:Q",
+                    title="% of norm",
+                    format=".1f",
+                ),
+            ],
+        )
+        .properties(height=320)
+    )
 
 
 def apply_automatic_daily_progress(
@@ -236,6 +296,34 @@ def get_leetcode_daily_progress(week_start: date, week_end: date) -> pd.Series:
 
     progress = daily_totals.set_index("date")["completed"]
     return progress.reindex(days, fill_value=0.0)
+
+
+def build_all_time_leetcode_progress() -> pd.DataFrame:
+    """Build all-time daily LeetCode progress from saved snapshots."""
+    snapshots_df = pd.DataFrame(get_all_leetcode_snapshots())
+    if snapshots_df.empty:
+        return pd.DataFrame(columns=["date", "activity", "completed"])
+
+    snapshots_df["date"] = pd.to_datetime(snapshots_df["date"])
+    baseline_total = 0.0
+    daily_totals = (
+        snapshots_df.groupby("date", as_index=False)["total_solved"].max()
+    ).sort_values("date")
+    daily_totals["previous_total"] = daily_totals["total_solved"].shift(1)
+    daily_totals["previous_total"] = daily_totals["previous_total"].fillna(
+        baseline_total
+    )
+    daily_totals["completed"] = (
+        daily_totals["total_solved"] - daily_totals["previous_total"]
+    ).clip(lower=0)
+
+    return pd.DataFrame(
+        {
+            "date": daily_totals["date"],
+            "activity": "LeetCode",
+            "completed": daily_totals["completed"],
+        }
+    )
 
 
 def get_leetcode_baseline_total(start_date: date) -> float | None:

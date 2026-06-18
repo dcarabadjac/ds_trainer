@@ -11,7 +11,11 @@ from app_services.leetcode_client import (
     LeetCodeUserNotFoundError,
     fetch_leetcode_progress,
 )
-from app_services.progress_service import get_dashboard_data, update_today_progress
+from app_services.progress_service import (
+    build_historical_progress_chart,
+    get_dashboard_data,
+    update_today_progress,
+)
 from pages.LeetCode_Progress import render_page as render_leetcode_page
 from pages.ML_Theory import render_page as render_ml_theory_page
 
@@ -76,7 +80,7 @@ def show_learning_dashboard() -> None:
     dashboard_data = get_dashboard_data()
     daily_df = dashboard_data["daily_progress"]
     weekly_df = dashboard_data["weekly_progress"]
-    burnup_df = dashboard_data["leetcode_burnup"]
+    historical_df = dashboard_data["historical_progress"]
 
     st.header("Weekly Progress")
 
@@ -166,11 +170,14 @@ def show_learning_dashboard() -> None:
     weekly_chart_df = weekly_df.set_index("activity")[["completion_percent"]]
     st.bar_chart(weekly_chart_df)
 
-    st.subheader("LeetCode Weekly Burn-up")
-    burnup_chart_df = burnup_df.set_index("date")[
-        ["target cumulative", "actual cumulative"]
-    ]
-    st.line_chart(burnup_chart_df)
+    st.subheader("Historical progress")
+    if historical_df.empty:
+        st.info("No historical progress data available yet.")
+    else:
+        st.altair_chart(
+            build_historical_progress_chart(historical_df),
+            use_container_width=True,
+        )
 
 
 def check_leetcode_updates() -> None:

@@ -303,6 +303,21 @@ def get_daily_progress_between(start_date: str, end_date: str) -> list[dict[str,
     return [dict(row) for row in rows]
 
 
+def get_all_daily_progress() -> list[dict[str, Any]]:
+    """Return all saved manual progress rows."""
+    with get_connection() as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            """
+            SELECT date, activity, completed, updated_at
+            FROM daily_progress
+            ORDER BY date, activity
+            """
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
 def get_weekly_goals(week_start: str) -> list[dict[str, Any]]:
     """Return weekly goal rows for a week."""
     with get_connection() as connection:
@@ -448,6 +463,23 @@ def get_ml_theory_completed_between(start_date: str, end_date: str) -> list[dict
     return [dict(row) for row in rows]
 
 
+def get_all_ml_theory_completed() -> list[dict[str, Any]]:
+    """Return all ML theory lectures marked as read grouped by day."""
+    with get_connection() as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            """
+            SELECT DATE(marked_read_at) AS date, COUNT(*) AS completed
+            FROM ml_lecture_progress
+            WHERE status = 'read'
+            GROUP BY DATE(marked_read_at)
+            ORDER BY DATE(marked_read_at)
+            """
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
 def get_leetcode_snapshots_between(start_date: str, end_date: str) -> list[dict[str, Any]]:
     """Return saved LeetCode snapshots between two dates, inclusive."""
     with get_connection() as connection:
@@ -468,6 +500,29 @@ def get_leetcode_snapshots_between(start_date: str, end_date: str) -> list[dict[
             ORDER BY created_at
             """,
             (start_date, end_date),
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def get_all_leetcode_snapshots() -> list[dict[str, Any]]:
+    """Return all saved LeetCode snapshots."""
+    with get_connection() as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            """
+            SELECT
+                DATE(created_at) AS date,
+                total_solved,
+                easy_solved,
+                medium_solved,
+                hard_solved,
+                acceptance_rate,
+                snapshot_json,
+                created_at
+            FROM leetcode_progress_snapshots
+            ORDER BY created_at
+            """
         ).fetchall()
 
     return [dict(row) for row in rows]
